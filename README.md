@@ -73,6 +73,11 @@ SDK 和成熟驱动只作为参考答案，用来交叉验证“手册上的寄�
 
 后续实验和完成标准见 [`korvo2_databook_lab/LABS.md`](korvo2_databook_lab/LABS.md)。
 
+寄存器级驱动的详细推导过程：
+
+- [`korvo2_databook_lab/LAB01_DRIVER_WALKTHROUGH.md`](korvo2_databook_lab/LAB01_DRIVER_WALKTHROUGH.md)：从 UART TRM 寄存器表、位域、FIFO 状态到收发函数。
+- [`korvo2_databook_lab/LAB02_DRIVER_WALKTHROUGH.md`](korvo2_databook_lab/LAB02_DRIVER_WALKTHROUGH.md)：从 I2C clock/reset、GPIO Matrix、COMD 命令到 ACK 扫描驱动。
+
 ## 快速开始
 
 需要本地安装 ESP-IDF，并已配置好 Python 环境与串口驱动。
