@@ -77,6 +77,7 @@ SDK 和成熟驱动只作为参考答案，用来交叉验证“手册上的寄�
 
 - [`korvo2_databook_lab/LAB01_DRIVER_WALKTHROUGH.md`](korvo2_databook_lab/LAB01_DRIVER_WALKTHROUGH.md)：从 UART TRM 寄存器表、位域、FIFO 状态到收发函数。
 - [`korvo2_databook_lab/LAB02_DRIVER_WALKTHROUGH.md`](korvo2_databook_lab/LAB02_DRIVER_WALKTHROUGH.md)：从 I2C clock/reset、GPIO Matrix、COMD 命令到 ACK 扫描驱动。
+- [`korvo2_databook_lab/DATABOOK_UART_SDK.md`](korvo2_databook_lab/DATABOOK_UART_SDK.md)：UART 寄存器 SDK 组件说明。
 
 ## 快速开始
 

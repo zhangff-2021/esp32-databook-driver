@@ -57,10 +57,11 @@ void app_main(void)
     uart_reg_lab_run();
     i2c_reg_scan_run();
 
-    printf("\n[Lab 01] UART RX poll remains active.\n");
-    printf("Type ASCII in monitor; raw bytes are printed as hex.\n");
+    printf("\n[Lab 01] UART1 RX poll remains active.\n");
+    printf("UART1 RX bytes are printed here through UART0 console.\n");
 
     while (1) {
+        uart_reg_lab_loopback_tick();
         uint32_t count = uart_reg_lab_poll_rx(rx_buffer, sizeof(rx_buffer));
 
         for (uint32_t index = 0; index < count; index++) {
