@@ -57,7 +57,7 @@ void app_main(void)
     uart_reg_lab_run();
     i2c_reg_scan_run();
 
-    printf("\n[Lab 01] UART1 RX poll remains active.\n");
+    printf("\n[Lab 01] UART1 RX poll active; loopback stops after 2 rounds.\n");
     printf("UART1 RX bytes are printed here through UART0 console.\n");
 
     while (1) {

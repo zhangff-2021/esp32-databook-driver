@@ -11,6 +11,7 @@
 
 static databook_uart_dev_t s_sdk_uart;
 static uint32_t s_loop_tick;
+static uint32_t s_loop_count;
 
 void uart_reg_lab_run(void)
 {
@@ -38,8 +39,9 @@ void uart_reg_lab_run(void)
     databook_uart_flush_rx_fifo(&s_sdk_uart);
 
     printf("Internal loopback enabled on UART1; no external wires needed.\n");
-    printf("UART1 will send '6abc' every 1 second.\n");
-    printf("Expected RX bytes: 36 61 62 63.\n");
+    printf("UART1 will send '6abc' twice, once per second.\n");
+    printf("Expected RX bytes each round: 36 61 62 63.\n");
+    printf("Loopback verification prints 2 rounds only.\n");
 
     printf("[UART_SDK] init done on UART1; RX poll active on UART1\n");
 }
@@ -47,6 +49,10 @@ void uart_reg_lab_run(void)
 void uart_reg_lab_loopback_tick(void)
 {
     uint32_t status;
+
+    if (s_loop_count >= 2U) {
+        return;
+    }
 
     s_loop_tick++;
     if ((s_loop_tick % 100U) != 0U) {
@@ -60,6 +66,7 @@ void uart_reg_lab_loopback_tick(void)
            (unsigned int)databook_uart_rx_count(&s_sdk_uart));
 
     databook_uart_write_string(&s_sdk_uart, "6abc");
+    s_loop_count++;
 }
 
 uint32_t uart_reg_lab_poll_rx(uint8_t *buffer, uint32_t max_count)

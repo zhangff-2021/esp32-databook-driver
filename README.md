@@ -111,6 +111,7 @@ idf.py -p COM12 flash monitor
 
 - [ESP32-S3 Datasheet](https://www.espressif.com/sites/default/files/documentation/esp32-s3_datasheet_en.pdf)
 - [ESP32-S3 Technical Reference Manual](https://www.espressif.com/sites/default/files/documentation/esp32-s3_technical_reference_manual_en.pdf)
+- [`ESP32-S3_TRM导读与精读路线.md`](ESP32-S3_TRM导读与精读路线.md)：仓库内中文 TRM 导读、页码索引和寄存器阅读模板
 - [ESP32-S3 Hardware Design Guidelines](https://www.espressif.com/sites/default/files/documentation/esp32-s3_hardware_design_guidelines_en.pdf)
 - [ESP32-S3 Programming Guide](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/index.html)
 - [ESP32-S3-Korvo-2 用户指南](https://docs.espressif.com/projects/esp-adf/zh_CN/latest/multimedia-boards/dev-boards/user-guide-esp32-s3-korvo-2.html)
