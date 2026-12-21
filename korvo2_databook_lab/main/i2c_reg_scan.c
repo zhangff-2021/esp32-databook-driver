@@ -4,7 +4,35 @@
 #include "databook_i2c.h"
 #include "i2c_reg_scan.h"
 
+#define ES8311_I2C_ADDR7          0x18U
+#define ES8311_CHIP_ID1_REG       0xFDU
+#define ES8311_CHIP_ID2_REG       0xFEU
+#define ES8311_CHIP_ID1_EXPECTED  0x83U
+#define ES8311_CHIP_ID2_EXPECTED  0x11U
+
 static databook_i2c_dev_t s_i2c;
+
+static const char *i2c_result_name(int result)
+{
+    switch (result) {
+    case DATABOOK_I2C_OK:
+        return "OK";
+    case DATABOOK_I2C_ERR_INVALID_ARG:
+        return "INVALID_ARG";
+    case DATABOOK_I2C_ERR_NOT_READY:
+        return "NOT_READY";
+    case DATABOOK_I2C_ERR_NACK:
+        return "NACK";
+    case DATABOOK_I2C_ERR_TIMEOUT:
+        return "TIMEOUT";
+    case DATABOOK_I2C_ERR_BUS:
+        return "BUS_ERROR";
+    case DATABOOK_I2C_ERR_RX_FIFO:
+        return "RX_FIFO_EMPTY";
+    default:
+        return "UNKNOWN";
+    }
+}
 
 void i2c_reg_scan_run(void)
 {
@@ -35,4 +63,42 @@ void i2c_reg_scan_run(void)
     }
 
     printf("  I2C scan finished.\n");
+
+    printf("\n[Lab 03] ES8311 ID read\n");
+    printf("  repeated START + READ + RX FIFO\n");
+    for (index = 0; index < 3U; index++) {
+        uint8_t id1;
+        uint8_t id2;
+        int result1;
+        int result2;
+
+        result1 = databook_i2c_read_reg8(
+            &s_i2c, ES8311_I2C_ADDR7, ES8311_CHIP_ID1_REG, &id1);
+        if (result1 != DATABOOK_I2C_OK) {
+            printf("  read ID1(0xFD) failed: %s (%d)\n",
+                   i2c_result_name(result1), result1);
+            return;
+        }
+
+        result2 = databook_i2c_read_reg8(
+            &s_i2c, ES8311_I2C_ADDR7, ES8311_CHIP_ID2_REG, &id2);
+        if (result2 != DATABOOK_I2C_OK) {
+            printf("  read ID2(0xFE) failed: %s (%d)\n",
+                   i2c_result_name(result2), result2);
+            return;
+        }
+
+        printf("  sample %" PRIu32 ": ID1(0xFD)=0x%02" PRIx8
+               ", ID2(0xFE)=0x%02" PRIx8 "\n",
+               (uint32_t)index + 1U, id1, id2);
+
+        if (id1 != ES8311_CHIP_ID1_EXPECTED ||
+            id2 != ES8311_CHIP_ID2_EXPECTED) {
+            printf("  unexpected ID: expected ID1=0x%02X, ID2=0x%02X\n",
+                   ES8311_CHIP_ID1_EXPECTED, ES8311_CHIP_ID2_EXPECTED);
+            return;
+        }
+    }
+
+    printf("  ES8311 ID matched and stayed stable for 3 samples.\n");
 }

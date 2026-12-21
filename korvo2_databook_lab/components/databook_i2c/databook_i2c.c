@@ -21,6 +21,7 @@
 #define I2C_CTR_REG0                 (I2C0_BASE + 0x04)
 #define I2C_SR_REG0                  (I2C0_BASE + 0x08)
 #define I2C_TO_REG0                  (I2C0_BASE + 0x0c)
+#define I2C_FIFO_ST_REG0             (I2C0_BASE + 0x14)
 #define I2C_FIFO_CONF_REG0           (I2C0_BASE + 0x18)
 #define I2C_DATA_REG0                (I2C0_BASE + 0x1c)
 #define I2C_INT_RAW_REG0             (I2C0_BASE + 0x20)
@@ -37,6 +38,10 @@
 #define I2C_COMD1_REG0               (I2C0_BASE + 0x5c)
 #define I2C_COMD2_REG0               (I2C0_BASE + 0x60)
 #define I2C_COMD3_REG0               (I2C0_BASE + 0x64)
+#define I2C_COMD4_REG0               (I2C0_BASE + 0x68)
+#define I2C_COMD5_REG0               (I2C0_BASE + 0x6c)
+#define I2C_COMD6_REG0               (I2C0_BASE + 0x70)
+#define I2C_COMD7_REG0               (I2C0_BASE + 0x74)
 #define I2C_SCL_ST_TIME_OUT_REG0     (I2C0_BASE + 0x78)
 #define I2C_SCL_MAIN_ST_TIME_OUT_REG0 (I2C0_BASE + 0x7c)
 #define I2C_SCL_SP_CONF_REG0         (I2C0_BASE + 0x80)
@@ -65,20 +70,27 @@
 #define I2C_FIFO_TX_FIFO_RST         MMIO_BIT(13)
 #define I2C_FIFO_PRT_EN              MMIO_BIT(14)
 
+#define I2C_INT_ARBITRATION_LOST_RAW MMIO_BIT(5)
 #define I2C_INT_TRANS_COMPLETE_RAW   MMIO_BIT(7)
+#define I2C_INT_TIME_OUT_RAW         MMIO_BIT(8)
 #define I2C_INT_NACK_RAW             MMIO_BIT(10)
 #define I2C_SCL_ST_TO_RAW            MMIO_BIT(13)
 #define I2C_SCL_MAIN_ST_TO_RAW       MMIO_BIT(14)
+
+#define I2C_SR_RXFIFO_CNT_SHIFT      8
+#define I2C_SR_RXFIFO_CNT_MASK       MMIO_BITS(8, 13)
 
 #define I2C_CTR_BASE_VALUE \
     (I2C_CTR_SDA_FORCE_OUT | I2C_CTR_SCL_FORCE_OUT | I2C_CTR_MS_MODE)
 
 #define I2C_CMD_RESTART              6U
 #define I2C_CMD_WRITE                1U
+#define I2C_CMD_READ                 3U
 #define I2C_CMD_STOP                 2U
 #define I2C_CMD_END                  4U
 
 #define I2C_CMD_ACK_CHECK_EN         MMIO_BIT(8)
+#define I2C_CMD_ACK_VALUE            MMIO_BIT(10)
 #define I2C_CMD_OP_CODE_MASK         0x7U
 #define I2C_CMD_OP_CODE_SHIFT        11
 
@@ -99,6 +111,11 @@ static uint32_t i2c_cmd(uint32_t opcode, uint32_t byte_num, uint32_t flags)
            ((opcode & I2C_CMD_OP_CODE_MASK) << I2C_CMD_OP_CODE_SHIFT);
 }
 
+static void i2c_clear_interrupts(void)
+{
+    MMIO_WRITE(I2C_INT_CLR_REG0, 0xFFFFFU);
+}
+
 static void i2c_reset_fsm_and_fifo(void)
 {
     MMIO_WRITE(I2C_CTR_REG0, I2C_CTR_BASE_VALUE | I2C_CTR_FSM_RST);
@@ -112,6 +129,54 @@ static void i2c_reset_fsm_and_fifo(void)
                (MMIO_READ(I2C_FIFO_CONF_REG0) &
                 ~(I2C_FIFO_RX_FIFO_RST | I2C_FIFO_TX_FIFO_RST)) |
                I2C_FIFO_PRT_EN);
+}
+
+static void i2c_start_transaction(void)
+{
+    short_delay();
+    MMIO_SET(I2C_CTR_REG0, I2C_CTR_TRANS_START);
+    MMIO_CLR(I2C_CTR_REG0, I2C_CTR_TRANS_START);
+}
+
+static int i2c_wait_for_complete(void)
+{
+    uint32_t int_raw;
+    uint32_t timeout;
+
+    for (timeout = 0; timeout < 2000U; timeout++) {
+        int_raw = MMIO_READ(I2C_INT_RAW_REG0);
+
+        if ((int_raw & I2C_INT_NACK_RAW) != 0U) {
+            i2c_clear_interrupts();
+            return DATABOOK_I2C_ERR_NACK;
+        }
+        if ((int_raw & I2C_INT_ARBITRATION_LOST_RAW) != 0U) {
+            i2c_clear_interrupts();
+            return DATABOOK_I2C_ERR_BUS;
+        }
+        if ((int_raw &
+             (I2C_SCL_ST_TO_RAW | I2C_SCL_MAIN_ST_TO_RAW)) != 0U) {
+            i2c_clear_interrupts();
+            MMIO_WRITE(I2C_SCL_SP_CONF_REG0, MMIO_BIT(0) | (9U << 1));
+            return DATABOOK_I2C_ERR_TIMEOUT;
+        }
+        if ((int_raw & I2C_INT_TIME_OUT_RAW) != 0U) {
+            i2c_clear_interrupts();
+            return DATABOOK_I2C_ERR_TIMEOUT;
+        }
+        if ((int_raw & I2C_INT_TRANS_COMPLETE_RAW) != 0U) {
+            i2c_clear_interrupts();
+            return DATABOOK_I2C_OK;
+        }
+        if ((timeout % 10U) == 0U) {
+            vTaskDelay(1);
+        }
+    }
+
+    printf("  I2C timeout, INT_RAW=0x%08" PRIx32 "\n",
+           MMIO_READ(I2C_INT_RAW_REG0));
+    i2c_clear_interrupts();
+    return DATABOOK_I2C_ERR_TIMEOUT;
 }
 
 static void i2c0_route_pins(void)
@@ -211,11 +276,15 @@ uint32_t databook_i2c_dump_registers(const databook_i2c_dev_t *dev)
     printf("I2C0_BASE = 0x%08" PRIx32 "\n", (uint32_t)dev->base);
     printf("  CTR      = 0x%08" PRIx32 "\n", MMIO_READ(I2C_CTR_REG0));
     printf("  FIFO_CONF= 0x%08" PRIx32 "\n", MMIO_READ(I2C_FIFO_CONF_REG0));
+    printf("  FIFO_ST  = 0x%08" PRIx32 "\n", MMIO_READ(I2C_FIFO_ST_REG0));
     printf("  CLKDIV   = 0x%08" PRIx32 "\n", MMIO_READ(I2C_CLK_CONF_REG0));
     printf("  SYS_CLK  = 0x%08" PRIx32 "\n", MMIO_READ(SYSTEM_PERIP_CLK_EN0_REG0));
     printf("  SYS_RST  = 0x%08" PRIx32 "\n", MMIO_READ(SYSTEM_PERIP_RST_EN0_REG0));
     printf("  INT_RAW  = 0x%08" PRIx32 "\n", MMIO_READ(I2C_INT_RAW_REG0));
     printf("  SR       = 0x%08" PRIx32 "\n", MMIO_READ(I2C_SR_REG0));
+    printf("  RX_CNT   = %" PRIu32 "\n",
+           (MMIO_READ(I2C_SR_REG0) & I2C_SR_RXFIFO_CNT_MASK) >>
+           I2C_SR_RXFIFO_CNT_SHIFT);
 
     return ctr_readback;
 }
@@ -223,8 +292,6 @@ uint32_t databook_i2c_dump_registers(const databook_i2c_dev_t *dev)
 int databook_i2c_probe_address(const databook_i2c_dev_t *dev, uint8_t addr7)
 {
     uint8_t addr_write;
-    uint32_t int_raw;
-    uint32_t timeout;
 
     if (dev == NULL || dev->base != I2C0_BASE || !dev->initialized) {
         return 0;
@@ -236,7 +303,7 @@ int databook_i2c_probe_address(const databook_i2c_dev_t *dev, uint8_t addr7)
     addr_write = (uint8_t)(addr7 << 1);
 
     i2c_reset_fsm_and_fifo();
-    MMIO_WRITE(I2C_INT_CLR_REG0, 0xFFFFFU);
+    i2c_clear_interrupts();
     MMIO_WRITE(I2C_DATA_REG0, addr_write);
 
     MMIO_WRITE(I2C_COMD0_REG0, i2c_cmd(I2C_CMD_RESTART, 0, 0));
@@ -244,34 +311,102 @@ int databook_i2c_probe_address(const databook_i2c_dev_t *dev, uint8_t addr7)
     MMIO_WRITE(I2C_COMD2_REG0, i2c_cmd(I2C_CMD_STOP, 0, 0));
     MMIO_WRITE(I2C_COMD3_REG0, i2c_cmd(I2C_CMD_END, 0, 0));
 
-    short_delay();
-    MMIO_SET(I2C_CTR_REG0, I2C_CTR_TRANS_START);
-    MMIO_CLR(I2C_CTR_REG0, I2C_CTR_TRANS_START);
+    i2c_start_transaction();
+    return i2c_wait_for_complete() == DATABOOK_I2C_OK ? 1 : 0;
+}
 
-    for (timeout = 0; timeout < 2000U; timeout++) {
-        int_raw = MMIO_READ(I2C_INT_RAW_REG0);
-        if ((int_raw & I2C_INT_NACK_RAW) != 0U) {
-            MMIO_WRITE(I2C_INT_CLR_REG0, I2C_INT_NACK_RAW);
-            return 0;
-        }
-        if ((int_raw & (I2C_SCL_ST_TO_RAW | I2C_SCL_MAIN_ST_TO_RAW)) != 0U) {
-            MMIO_WRITE(I2C_INT_CLR_REG0,
-                       int_raw & (I2C_SCL_ST_TO_RAW | I2C_SCL_MAIN_ST_TO_RAW));
-            MMIO_WRITE(I2C_SCL_SP_CONF_REG0, MMIO_BIT(0) | (9U << 1));
-            return 0;
-        }
-        if ((int_raw & I2C_INT_TRANS_COMPLETE_RAW) != 0U) {
-            MMIO_WRITE(I2C_INT_CLR_REG0, I2C_INT_TRANS_COMPLETE_RAW);
-            return 1;
-        }
-        if ((timeout % 10U) == 0U) {
-            vTaskDelay(1);
-        }
+int databook_i2c_write_reg8(const databook_i2c_dev_t *dev,
+                            uint8_t addr7,
+                            uint8_t reg,
+                            uint8_t value)
+{
+    uint8_t addr_write;
+    int result;
+
+    if (dev == NULL || dev->base != I2C0_BASE || !dev->initialized) {
+        return DATABOOK_I2C_ERR_NOT_READY;
+    }
+    if (addr7 == 0U || addr7 > 0x7FU) {
+        return DATABOOK_I2C_ERR_INVALID_ARG;
     }
 
-    printf("  probe 0x%02X timeout, INT_RAW=0x%08" PRIx32 "\n",
-           (unsigned int)addr7, MMIO_READ(I2C_INT_RAW_REG0));
-    return 0;
+    addr_write = (uint8_t)(addr7 << 1);
+
+    i2c_reset_fsm_and_fifo();
+    i2c_clear_interrupts();
+    MMIO_WRITE(I2C_DATA_REG0, addr_write);
+    MMIO_WRITE(I2C_DATA_REG0, reg);
+    MMIO_WRITE(I2C_DATA_REG0, value);
+
+    MMIO_WRITE(I2C_COMD0_REG0, i2c_cmd(I2C_CMD_RESTART, 0, 0));
+    MMIO_WRITE(I2C_COMD1_REG0,
+               i2c_cmd(I2C_CMD_WRITE, 1, I2C_CMD_ACK_CHECK_EN));
+    MMIO_WRITE(I2C_COMD2_REG0,
+               i2c_cmd(I2C_CMD_WRITE, 1, I2C_CMD_ACK_CHECK_EN));
+    MMIO_WRITE(I2C_COMD3_REG0,
+               i2c_cmd(I2C_CMD_WRITE, 1, I2C_CMD_ACK_CHECK_EN));
+    MMIO_WRITE(I2C_COMD4_REG0, i2c_cmd(I2C_CMD_STOP, 0, 0));
+    MMIO_WRITE(I2C_COMD5_REG0, i2c_cmd(I2C_CMD_END, 0, 0));
+
+    i2c_start_transaction();
+    result = i2c_wait_for_complete();
+    return result;
+}
+
+int databook_i2c_read_reg8(const databook_i2c_dev_t *dev,
+                           uint8_t addr7,
+                           uint8_t reg,
+                           uint8_t *value)
+{
+    uint8_t addr_write;
+    uint8_t addr_read;
+    uint32_t rx_count;
+    int result;
+
+    if (dev == NULL || dev->base != I2C0_BASE || !dev->initialized) {
+        return DATABOOK_I2C_ERR_NOT_READY;
+    }
+    if (addr7 == 0U || addr7 > 0x7FU || value == NULL) {
+        return DATABOOK_I2C_ERR_INVALID_ARG;
+    }
+
+    addr_write = (uint8_t)(addr7 << 1);
+    addr_read = (uint8_t)(addr_write | 1U);
+
+    i2c_reset_fsm_and_fifo();
+    i2c_clear_interrupts();
+
+    MMIO_WRITE(I2C_DATA_REG0, addr_write);
+    MMIO_WRITE(I2C_DATA_REG0, reg);
+    MMIO_WRITE(I2C_DATA_REG0, addr_read);
+
+    MMIO_WRITE(I2C_COMD0_REG0, i2c_cmd(I2C_CMD_RESTART, 0, 0));
+    MMIO_WRITE(I2C_COMD1_REG0,
+               i2c_cmd(I2C_CMD_WRITE, 1, I2C_CMD_ACK_CHECK_EN));
+    MMIO_WRITE(I2C_COMD2_REG0,
+               i2c_cmd(I2C_CMD_WRITE, 1, I2C_CMD_ACK_CHECK_EN));
+    MMIO_WRITE(I2C_COMD3_REG0, i2c_cmd(I2C_CMD_RESTART, 0, 0));
+    MMIO_WRITE(I2C_COMD4_REG0,
+               i2c_cmd(I2C_CMD_WRITE, 1, I2C_CMD_ACK_CHECK_EN));
+    MMIO_WRITE(I2C_COMD5_REG0,
+               i2c_cmd(I2C_CMD_READ, 1, I2C_CMD_ACK_VALUE));
+    MMIO_WRITE(I2C_COMD6_REG0, i2c_cmd(I2C_CMD_STOP, 0, 0));
+    MMIO_WRITE(I2C_COMD7_REG0, i2c_cmd(I2C_CMD_END, 0, 0));
+
+    i2c_start_transaction();
+    result = i2c_wait_for_complete();
+    if (result != DATABOOK_I2C_OK) {
+        return result;
+    }
+
+    rx_count = (MMIO_READ(I2C_SR_REG0) & I2C_SR_RXFIFO_CNT_MASK) >>
+               I2C_SR_RXFIFO_CNT_SHIFT;
+    if (rx_count == 0U) {
+        return DATABOOK_I2C_ERR_RX_FIFO;
+    }
+
+    *value = (uint8_t)(MMIO_READ(I2C_DATA_REG0) & 0xFFU);
+    return DATABOOK_I2C_OK;
 }
 
 size_t databook_i2c_scan(const databook_i2c_dev_t *dev,
